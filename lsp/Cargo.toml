@@ -1,0 +1,29 @@
+[package]
+name = "lens-lsp"
+version = "0.2.1"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "ZedLens language server: Git insight for the Zed editor"
+publish = false
+
+[[bin]]
+name = "lens-lsp"
+path = "src/main.rs"
+
+[features]
+default = ["clipboard"]
+# Copy commands write the OS clipboard. Without it (or when it fails, e.g. over SSH)
+# the text is shown in a message instead.
+clipboard = ["dep:arboard"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+regex = "1"
+chrono = { version = "0.4.38", default-features = false, features = ["clock", "std"] }
+arboard = { version = "3", default-features = false, optional = true }
+ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default", "json"] }
+
+# Standalone project: keep it out of the extension (WASM) crate at the repo root.
+[workspace]

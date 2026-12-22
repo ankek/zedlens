@@ -1,0 +1,16 @@
+# The Zed extension (WASM shim). Zed builds this crate for wasm32-wasip2.
+# The native language server lives in ./lsp as a separate Cargo project, so its
+# dependencies never enter the WASM build.
+[package]
+name = "lens-lsp-wasm"
+version = "0.2.1"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+zed_extension_api = "0.7.0"
