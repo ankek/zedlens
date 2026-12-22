@@ -1,0 +1,4 @@
+/target/
+/lsp/target/
+*.wasm
+Cargo.lock.bak
