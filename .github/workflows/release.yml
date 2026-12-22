@@ -1,0 +1,88 @@
+# Tests on every push to main and pull request. On a v* tag, also builds lens-lsp
+# for six targets and publishes them as one full release, which the extension
+# downloads from. Run it by hand (workflow_dispatch) to try the builds without
+# releasing.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      # native-tls uses OpenSSL on Linux.
+      - name: Install OpenSSL headers
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config
+      - name: Test language server
+        run: cargo test --manifest-path lsp/Cargo.toml
+      - name: Build extension (WASM)
+        run: cargo build --target wasm32-wasip2 --release
+
+  build:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, ext: tar.gz }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, ext: tar.gz }
+          - { os: macos-latest, target: aarch64-apple-darwin, ext: tar.gz }
+          - { os: macos-latest, target: x86_64-apple-darwin, ext: tar.gz }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: zip }
+          - { os: windows-11-arm, target: aarch64-pc-windows-msvc, ext: zip }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build
+        shell: bash
+        # Linux binaries link OpenSSL statically, so they don't depend on the
+        # distro's libssl version (certificates still come from the system).
+        run: |
+          features=""
+          if [[ "${{ matrix.target }}" == *linux* ]]; then features="--features ureq/vendored"; fi
+          cargo build --manifest-path lsp/Cargo.toml --release --target ${{ matrix.target }} $features
+      # Asset names must match what src/lib.rs downloads: lens-lsp-<target>.<ext>
+      - name: Package (unix)
+        if: matrix.ext == 'tar.gz'
+        run: tar -czf lens-lsp-${{ matrix.target }}.tar.gz -C lsp/target/${{ matrix.target }}/release lens-lsp
+      - name: Package (windows)
+        if: matrix.ext == 'zip'
+        shell: pwsh
+        run: Compress-Archive -Path lsp/target/${{ matrix.target }}/release/lens-lsp.exe -DestinationPath lens-lsp-${{ matrix.target }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lens-lsp-${{ matrix.target }}
+          path: lens-lsp-${{ matrix.target }}.${{ matrix.ext }}
+          if-no-files-found: error
+
+  # One job publishes everything, so a release never appears with assets missing.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: assets/*
+          fail_on_unmatched_files: true
